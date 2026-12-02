@@ -1,0 +1,114 @@
+#!/bin/sh /etc/rc.common
+#
+# Select between the SPI and USB host transport of a WM8108 module.
+#
+# USB is preferred whenever the module is present on the USB bus, so both the
+# "SPI and USB wired" and the "USB only" cases use USB.  The SPI interface is
+# only bound when no USB interface exists.  /lib/preinit/85_morse_transport_select
+# has already blocked morse_spi, so nothing touches the chip before this runs.
+#
+# START=11 places this right after /etc/init.d/boot (which loads the Morse
+# module) and before network (S20), so the radio configuration is generated
+# before netifd starts.
+#
+
+START=11
+
+MM_VID=325b
+MM_PID=8100
+SPI_DEV=/sys/bus/spi/devices/spi0.0
+STATE=/tmp/morse-transport
+
+usb_present() {
+	local dev
+
+	for dev in /sys/bus/usb/devices/*; do
+		[ -e "$dev/idVendor" ] || continue
+		[ "$(cat "$dev/idVendor")" = "$MM_VID" ] &&
+		[ "$(cat "$dev/idProduct")" = "$MM_PID" ] && return 0
+	done
+	return 1
+}
+
+find_morse_spi_driver() {
+	local d
+
+	for d in /sys/bus/spi/drivers/morse*; do
+		[ -d "$d" ] || continue
+		basename "$d"
+		return 0
+	done
+	return 1
+}
+
+wait_for_morse_phy() {
+	local i=0 phy drv
+
+	while [ "$i" -lt 20 ]; do
+		for phy in /sys/class/ieee80211/*; do
+			drv="$(basename "$(readlink -f "$phy/device/driver" 2>/dev/null)")"
+			case "$drv" in morse*) return 0 ;; esac
+		done
+		sleep 0.1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+# Replace the legacy detect_morse USB fallback (a Morse-module BCF) with the
+# Quectel default; the driver's OTP-based choice is otherwise left untouched.
+fix_legacy_bcf() {
+	local s
+
+	for s in $(uci -q show wireless |
+		   sed -n "s/^wireless\.\([^.=]*\)\.type='morse'$/\1/p"); do
+		[ "$(uci -q get "wireless.$s.bcf")" = "bcf_mf15457.bin" ] &&
+			uci -q set "wireless.$s.bcf=bcf_default.bin"
+	done
+	uci -q commit wireless
+}
+
+start() {
+	local drv i=0 transport
+
+	modprobe morse 2>/dev/null
+
+	# Give a module whose USB interface may still be enumerating a moment
+	# before falling back to SPI.
+	while [ "$i" -lt 10 ] && ! usb_present; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+
+	if usb_present; then
+		transport=usb
+		# preinit already wrote "none"; re-assert it so no later module
+		# reload can bind morse_spi (whose probe resets the chip).
+		[ -e "$SPI_DEV/driver_override" ] &&
+			echo none > "$SPI_DEV/driver_override"
+		# Should never be bound at this point, but never let SPI hold the
+		# chip while USB is the selected transport.
+		if [ -e "$SPI_DEV/driver" ]; then
+			drv="$(find_morse_spi_driver)" || drv=
+			[ -n "$drv" ] &&
+				echo spi0.0 > "/sys/bus/spi/drivers/$drv/unbind" 2>/dev/null
+		fi
+	else
+		transport=spi
+		drv="$(find_morse_spi_driver)" || drv=
+		if [ -n "$drv" ] && [ -e "$SPI_DEV/driver_override" ]; then
+			echo "$drv" > "$SPI_DEV/driver_override"
+			[ -e "$SPI_DEV/driver" ] ||
+				echo spi0.0 > "/sys/bus/spi/drivers/$drv/bind" 2>/dev/null
+		else
+			logger -t morse-transport "no Morse SPI driver registered"
+		fi
+	fi
+	echo "$transport" > "$STATE"
+
+	wait_for_morse_phy ||
+		logger -t morse-transport "no Morse wiphy appeared after $transport bind"
+	/sbin/wifi config
+	fix_legacy_bcf
+	logger -t morse-transport "using $transport transport"
+}

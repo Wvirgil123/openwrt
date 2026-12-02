@@ -10,6 +10,7 @@ set_preinit_iface() {
 	morse,mm8108-ekh01-sdio |\
 	morse,mm6108-ekh01-spi |\
 	morse,mm8108-ekh01-spi |\
+morse,wm8108-rpi4 |\
 	raspberrypi,2-model-b |\
 	raspberrypi,2-model-b-rev2 |\
 	raspberrypi,3-model-b |\

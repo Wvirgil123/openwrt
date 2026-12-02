@@ -1,0 +1,117 @@
+From: Morse Micro <info@morsemicro.com>
+Date: Wed, 11 Nov 2026 00:00:00 +0000
+Subject: [PATCH] bcm27xx: dt-overlays: add WM8108 SPI/USB overlay
+
+Add a device tree overlay for a WM8108 module (Quectel FGH200M) hosted by a
+Raspberry Pi 4B. Only the SPI interface has a DT node; the modules USB
+interface enumerates on its own and needs no host GPIOs.
+
+Unlike mm810x-spi-overlay.dts, the module pin state is referenced from the
+SPI controllers pinctrl-0 rather than from the SPI child node. The
+transport arbitration script deliberately leaves the child unbound when the
+module is used over USB, and the Raspberry Pi default pull-down on GPIO17
+would otherwise hold the module in reset for the whole session.
+
+Signed-off-by: Morse Micro <info@morsemicro.com>
+---
+
+diff --git a/arch/arm/boot/dts/overlays/Makefile b/arch/arm/boot/dts/overlays/Makefile
+--- a/arch/arm/boot/dts/overlays/Makefile
++++ b/arch/arm/boot/dts/overlays/Makefile
+@@ -189,6 +189,7 @@ dtbo-$(CONFIG_ARCH_BCM2835) += \
+ 	morse-ps.dtbo \
+ 	mm610x-spi.dtbo \
+ 	mm810x-spi.dtbo \
++	wm8108-spi.dtbo \
+ 	mz61581.dtbo \
+ 	ov2311.dtbo \
+ 	ov5647.dtbo \
+diff --git a/arch/arm/boot/dts/overlays/wm8108-spi-overlay.dts b/arch/arm/boot/dts/overlays/wm8108-spi-overlay.dts
+new file mode 100644
+index 000000000..111111111
+--- /dev/null
++++ b/arch/arm/boot/dts/overlays/wm8108-spi-overlay.dts
+@@ -0,0 +1,83 @@
++/dts-v1/;
++/plugin/;
++
++/ {
++	compatible = "brcm,bcm2835", "brcm,bcm2836", "brcm,bcm2708", "brcm,bcm2709", "brcm,bcm2711";
++
++	fragment@0 {
++		target = <&spi0>;
++		frag0: __overlay__ {
++			/* The module pin state belongs to the controller so
++			 * that it is applied even when the SPI child is never
++			 * bound (USB transport chosen by userspace).
++			 */
++			pinctrl-0 = <&spi0_pins &spi0_cs_pins &wm8108_pins>;
++			cs-gpios = <&gpio 8 1>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "okay";
++
++			mm8108: mm8108@0 {
++				compatible = "morse,mm810x-spi";
++				reg = <0>;	/* CE0 */
++				reset-gpios = <&gpio 17 0>;
++				power-gpios = <&gpio 23 0>,
++				              <&gpio 24 0>;
++				spi-irq-gpios = <&gpio 5 0>;
++				spi-max-frequency = <25000000>;
++				status = "okay";
++			};
++
++			spidev0: spidev@0 {
++				reg = <0>;	/* CE0 */
++				status = "disabled";
++			};
++
++			spidev1: spidev@1 {
++				reg = <1>;	/* CE1 */
++				status = "disabled";
++			};
++		};
++	};
++
++	fragment@1 {
++		target = <&gpio>;
++		__overlay__ {
++			spi0_cs_pins: spi0_cs_pins {
++				brcm,pins = <8>;
++				brcm,function = <1>; /* BCM2835_FSEL_GPIO_OUT */
++				brcm,pull = <2>; /* keep CS high */
++			};
++			spi0_pins: spi0_pins {
++				brcm,pull = <2 2 2>; /* keep the SPI lines high */
++			};
++
++			wm8108_pins: wm8108_pins {
++				/* MOD_WAKEUP_IN (GPIO23): keep the module awake */
++				wake-pin {
++					pins = "gpio23";
++					function = "gpio_out";
++					output-high;
++				};
++				/* MOD_RESET (GPIO17): input with internal pull-up to speed up HAT RC rise */
++				reset-pin {
++					pins = "gpio17";
++					function = "gpio_in";
++					bias-pull-up;
++				};
++				/* MOD_BUSY (GPIO24): active high */
++				busy-pin {
++					pins = "gpio24";
++					function = "gpio_in";
++					bias-pull-down;
++				};
++				/* MOD_INT (GPIO5): driver requests IRQF_TRIGGER_LOW */
++				int-pin {
++					pins = "gpio5";
++					function = "gpio_in";
++					bias-pull-up;
++				};
++			};
++		};
++	};
++};

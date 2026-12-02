@@ -1,0 +1,66 @@
+From: Seeed WM8108 Support
+Subject: [PATCH] morse_driver: wait for SPI reset pin high and default SPI delays to 250
+
+Add patch 021-spi-reset-wait-and-default-delays.patch to the morse feed so
+that morse_spi_reset() polls reset_pin until it actually rises high (needed
+on WM1302 HAT + WM8108 boards whose RC reset circuit takes ~200-250 ms) and
+sets default spi_inter_block_delay_bytes and spi_post_write_status_bytes to
+250 for reliable SPI firmware downloads.
+
+--- /dev/null
++++ b/feeds/morse/essentials/morse_driver/patches/mm81x/021-spi-reset-wait-and-default-delays.patch
+@@ -0,0 +1,54 @@
++Wait for the SPI reset GPIO to rise high after morse_hw_reset() (boards such as
++the WM1302 HAT have an RC reset circuit that takes ~200-250 ms to rise above VIH
++before the chip leaves hardware reset), and set default SPI inter-block and
++post-write status delay bytes to 250 for reliable firmware downloads over SPI.
++
++Index: b/spi.c
++===================================================================
++--- a/spi.c
+++++ b/spi.c
++@@ -171,7 +171,7 @@ static uint spi_clock_speed;
++ MODULE_PARM_DESC(spi_clock_speed, "SPI clock speed in Hz");
++ 
++ /* SPI inter block delay */
++-static uint spi_inter_block_delay_bytes;
+++static uint spi_inter_block_delay_bytes = 250;
++ module_param(spi_inter_block_delay_bytes, uint, 0644);
++ MODULE_PARM_DESC(spi_inter_block_delay_bytes, "SPI inter block delay in number of bytes");
++ 
++@@ -179,7 +179,7 @@ MODULE_PARM_DESC(spi_inter_block_delay_b
++  * Status bytes appended to CMD53 writes to the chip, to give the chip enough clock cycles to
++  * emit the response token. May need to be increased when using old (4.x) kernels.
++  */
++-static uint spi_post_write_status_bytes = 4;
+++static uint spi_post_write_status_bytes = 250;
++ module_param(spi_post_write_status_bytes, uint, 0644);
++ MODULE_PARM_DESC(spi_post_write_status_bytes,
++ 		 "Status bytes appended after a byte-mode CMD53 write");
++@@ -1308,12 +1308,26 @@ static void morse_spi_irq_set_enable(str
++ static void morse_spi_reset(int reset_pin, struct spi_device *spi)
++ {
++ 	unsigned int delay_ms = 80;
+++	unsigned int wait_ms = 0;
++ 
++ 	if (enable_ext_xtal_init)
++ 		delay_ms = 100;
++ 
++ 	morse_hw_reset(reset_pin);
++ 
+++	/* Wait for reset pin to rise high on boards with slow RC pull-ups */
+++	if (gpio_is_valid(reset_pin) &&
+++	    gpio_request(reset_pin, "morse-reset-wait") == 0) {
+++		gpio_direction_input(reset_pin);
+++		while (gpio_get_value_cansleep(reset_pin) == 0 && wait_ms < 500) {
+++			msleep(10);
+++			wait_ms += 10;
+++		}
+++		gpio_free(reset_pin);
+++		if (wait_ms)
+++			dev_info(&spi->dev, "reset pin rose high after %u ms\n", wait_ms);
+++	}
+++
++ 	/* Introduce a short delay to make sure the chip/SPI controller is fully reset */
++ 	mdelay(delay_ms);
++ }

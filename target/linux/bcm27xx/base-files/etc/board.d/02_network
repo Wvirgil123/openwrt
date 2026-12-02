@@ -15,6 +15,7 @@ morse,mm6108-ekh01-sdio |\
 morse,mm8108-ekh01-sdio |\
 morse,mm6108-ekh01-spi |\
 morse,mm8108-ekh01-spi |\
+morse,wm8108-rpi4 |\
 raspberrypi,model-b |\
 raspberrypi,model-b-plus |\
 raspberrypi,model-b-rev2 |\

@@ -1,0 +1,35 @@
+From: Seeed build fix
+Subject: [PATCH] libcamera: detect SDL2 via pkg-config only
+
+Add patch 0004-cam-detect-sdl2-via-pkg-config-only.patch to the morse feed so
+meson does not fall back to CMake and pick up host x86_64 SDL2 headers during
+cross-compilation.
+
+--- /dev/null
++++ b/feeds/morse/multimedia/libcamera/patches/0004-cam-detect-sdl2-via-pkg-config-only.patch
+@@ -0,0 +1,25 @@
++From: Seeed build fix
++Subject: [PATCH] cam: detect SDL2 via pkg-config only
++
++meson falls back to its CMake dependency backend when pkg-config cannot
++find a package. In a cross build that fallback inspects the host system
++and happily picks up the host's x86_64 SDL2 installation, which then
++enables HAVE_SDL in the target build and fails to compile with:
++
++  ../src/apps/cam/sdl_sink.h:15:10: fatal error: SDL2/SDL.h: No such file or directory
++
++Restrict the lookup to the cross pkg-config environment so that SDL2 is
++only enabled when the target libsdl2 package is actually available in
++staging.
++
++--- a/src/apps/cam/meson.build
+++++ b/src/apps/cam/meson.build
++@@ -19,7 +19,7 @@ cam_cpp_args = [apps_cpp_args]
++ 
++ libdrm = dependency('libdrm', required : false)
++ libjpeg = dependency('libjpeg', required : false)
++-libsdl2 = dependency('SDL2', required : false)
+++libsdl2 = dependency('SDL2', required : false, method : 'pkg-config')
++ 
++ if libdrm.found()
++     cam_cpp_args += [ '-DHAVE_KMS' ]

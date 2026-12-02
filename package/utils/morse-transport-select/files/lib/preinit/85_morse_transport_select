@@ -1,0 +1,17 @@
+#!/bin/sh
+#
+# Block the Morse SPI driver from binding until the transport has been
+# selected.  morse_spi_probe() always resets the chip, so when both the SPI
+# and the USB interface are wired USB must win and the SPI driver must never
+# probe.  The decision is confirmed (or reversed) by morse-transport-select.
+#
+
+morse_transport_preinit() {
+	local dev=/sys/bus/spi/devices/spi0.0
+
+	[ -e "$dev/driver_override" ] &&
+		echo none > "$dev/driver_override" 2>/dev/null
+	return 0
+}
+
+boot_hook_add preinit_main morse_transport_preinit

@@ -1,4 +1,50 @@
-# MorseMicro OpenWrt
+# MorseMicro OpenWrt (Seeed WM8108 Support)
+
+## Quick Start: Build for Seeed WM8108 (Raspberry Pi 4B)
+
+This branch (`seeed-wm8108`) adds full out-of-the-box support for the **WM8108 (Quectel FGH200M / MM8108)** Wi-Fi HaLow module on Raspberry Pi 4B over both **USB** and **SPI** (e.g., WM1302 HAT + WM8108), including the official v13 BCF (`bcf_boardtype_0205.bin` / `bcf_default.bin`), SPI 25 MHz device tree overlay with `GPIO17` pull-up, SPI reset-rise wait, and default SPI block/status delays (`250`).
+
+### 1. Install host dependencies (Ubuntu 20.04 / 22.04 / 24.04)
+
+    sudo apt update
+    sudo apt install -y build-essential clang flex gawk git gettext \
+        libncurses-dev libssl-dev rsync unzip zlib1g-dev swig golang-go \
+        python3-setuptools
+
+*(On Ubuntu 20.04/22.04, install `python3-distutils` instead of `python3-setuptools`.)*
+
+### 2. Clone the repository
+
+    git clone -b seeed-wm8108 https://github.com/Wvirgil123/openwrt.git
+    cd openwrt
+
+### 3. Configure and build the `wm8108-rpi4` image
+
+    ./scripts/morse_setup.sh -i -b wm8108-rpi4
+    make -j$(nproc)
+
+> Tip: To speed up the first build with a prebuilt toolchain, create `/opt/openwrt` (see [Speeding up builds](#speeding-up-builds)) and pass `-E`:
+>
+>     ./scripts/morse_setup.sh -i -E -b wm8108-rpi4
+>     make -j$(nproc)
+
+### 4. Output image & flashing
+
+Once the build finishes, the flashable SD card / sysupgrade image is generated at:
+
+    bin/targets/bcm27xx/bcm2711/openwrt-morse-*-wm8108-spi-usb-squashfs-sysupgrade.img.gz
+
+Flash it to a microSD card using Raspberry Pi Imager (Custom OS) or `dd`:
+
+    gunzip -c bin/targets/bcm27xx/bcm2711/openwrt-morse-*-wm8108-spi-usb-squashfs-sysupgrade.img.gz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+
+### 5. Transport notes (USB / SPI)
+
+- **USB mode (preferred when connected)**: Plug in the WM8108 USB interface; `morse-transport-select` automatically selects USB and keeps SPI unbound.
+- **SPI mode (WM1302 HAT + WM8108)**: Unplug the HAT USB cable before booting; `morse-transport-select` automatically binds `morse_spi` on `spi0.0` (`25 MHz`, `GPIO17` reset pull-up, `spi_inter_block_delay_bytes=250`, `spi_post_write_status_bytes=250`).
+
+---
+
 ## Dependencies
 
 To build the Morse Micro OpenWrt, you need a working Linux

@@ -1,0 +1,21 @@
+#!/bin/sh
+#
+# Point the driver-visible BCF names at the Quectel FGH200M files.
+#
+# morse-board-config owns bcf_default.bin (a symlink to bcf_failsafe.bin) and
+# bcf_boardtype_0205.bin, so this package installs its files under different
+# names and re-creates the symlinks at every boot.  Runs after 80_mount_root,
+# once the overlay is writable.
+#
+
+morse_wm8108_bcf() {
+	local dir=/lib/firmware/morse
+
+	[ -f "$dir/bcf_wm8108_default.bin" ] &&
+		ln -sf "$dir/bcf_wm8108_default.bin" "$dir/bcf_default.bin" 2>/dev/null
+	[ -f "$dir/bcf_wm8108_0205.bin" ] &&
+		ln -sf "$dir/bcf_wm8108_0205.bin" "$dir/bcf_boardtype_0205.bin" 2>/dev/null
+	return 0
+}
+
+boot_hook_add preinit_main morse_wm8108_bcf

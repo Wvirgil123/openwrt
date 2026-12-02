@@ -328,4 +328,18 @@ ifeq ($(SUBTARGET),bcm2711)
   TARGET_DEVICES += morse_mm6108-ekh01-spi
 endif
 
+# WM8108 module (Quectel FGH200M) on a Raspberry Pi 4B. The module exposes
+# both a SPI and a USB interface; USB wins whenever it is present.
+define Device/morse_wm8108-rpi4
+  $(Device/morse_ekh01_base)
+  DEVICE_MODEL := WM8108
+  DEVICE_VARIANT := SPI-USB
+  SYSINFO_MODEL := $$(DEVICE_VENDOR) $$(DEVICE_MODEL) ($$(DEVICE_VARIANT))
+  DEVICE_PACKAGES += morse-fw-8108 morse-fw-wm8108 morse-transport-select
+  DISTROCONFIG_EXTRA := wm8108-spi-usb
+endef
+ifeq ($(SUBTARGET),bcm2711)
+  TARGET_DEVICES += morse_wm8108-rpi4
+endif
+
 $(eval $(call BuildImage))
